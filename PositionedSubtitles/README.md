@@ -20,7 +20,7 @@ For every user with an enabled style (Dashboard → Plugins → Positioned Subti
 | --- | --- |
 | SRT with `{\anN}` in a selected language | Announced as ASS and converted on the fly with the user's style; positioning works |
 | SRT without positioning tags | Unchanged, so the client's own appearance settings still apply |
-| ASS/SSA in a selected language | White styles recoloured to the user's text colour; fonts, sizes, positions and coloured signs are kept |
+| ASS/SSA in a selected language | Rounding overlaps removed (see below); if enabled in the style, white styles recoloured to the user's text colour; fonts, sizes, positions and coloured signs are kept |
 | Anything else, or users without a style | Jellyfin's normal response |
 
 Only the clients listed in the settings get these changes (default: `Jellyfin Web`, `Jellyfin for Tizen`, `Jellyfin for webOS`). Kodi and Android TV are left alone.
@@ -30,6 +30,11 @@ Only the clients listed in the settings get these changes (default: `Jellyfin We
 - An HTTP middleware rewrites `Items/{id}/PlaybackInfo`. For the requesting user, positioned SRT tracks get codec `ass` and a `Stream.ass` URL. The subtitle URLs of the selected languages also get a `PsUser=<user id>` tag, because the libass worker downloads them without auth headers.
 - `Videos/.../Subtitles/{index}/Stream.ass` is served through Jellyfin's own `Stream.srt` response, so authorisation and stream-index handling stay Jellyfin's. The SRT is converted with Jellyfin's ffmpeg and the user's style. ASS responses are recoloured. If anything fails, the client gets Jellyfin's normal response.
 - The user comes from the request token; the `PsUser` tag is only a fallback. Changing the tag can only select another user's subtitle style; it gives no access to anything else.
+
+### Line placement
+
+- **Rounding overlaps:** ASS times have 10 ms steps, and converting SRT can make back-to-back lines overlap by 10 ms. libass then stacks the second line above the first for as long as it is shown, so it appears too high. Overlaps of up to 20 ms are removed, also in existing ASS tracks; longer ones are intentional and kept.
+- **Films wider than 16:9:** the clients draw ASS only over the picture, never on the black bars. The vertical margin counts from the edge of a 16:9 screen, so the bar is subtracted from it and the text sits as low in the picture as possible. Putting it on the bar itself is not possible with ASS.
 
 ### Subtitle cache repair
 

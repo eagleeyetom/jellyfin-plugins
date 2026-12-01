@@ -294,7 +294,7 @@ public class ConvertPositionedSubtitlesTask : IScheduledTask
             }
             else
             {
-                ass = AssBuilder.Patch(await AssBuilder.ConvertAsync(_mediaEncoder.EncoderPath, cachePath, ct).ConfigureAwait(false), styleLine, styleHash);
+                ass = AssBuilder.FixRoundingOverlaps(AssBuilder.Patch(await AssBuilder.ConvertAsync(_mediaEncoder.EncoderPath, cachePath, ct).ConfigureAwait(false), styleLine, styleHash), out _);
                 int dialogues = AssBuilder.CountDialogues(ass);
                 int cues = AssBuilder.CountSrtCues(source);
                 int assPositioned = AssBuilder.PositionTag.Matches(ass).Count;

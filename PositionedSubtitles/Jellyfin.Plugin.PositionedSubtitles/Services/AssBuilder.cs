@@ -21,7 +21,15 @@ public static class AssBuilder
 
     public static readonly Regex PositionTag = new(@"\{\\an[1-9]\}", RegexOptions.Compiled);
 
-    public static string BuildStyleLine(SubtitleStyle c)
+    private const int MaxRoundingOverlapMs = 20;
+    private const int MinMarginPx = 8;
+
+    /// <summary>
+    /// Builds the Default style. <paramref name="videoAspect"/> is the display aspect ratio of the video:
+    /// clients draw ASS only over the picture, so on a 16:9 screen the black bar below a wider film
+    /// already provides (part of) the margin.
+    /// </summary>
+    public static string BuildStyleLine(SubtitleStyle c, double videoAspect = 16.0 / 9.0)
     {
         var inv = CultureInfo.InvariantCulture;
         string font = string.IsNullOrWhiteSpace(c.FontName) ? "Arial" : c.FontName.Replace(",", string.Empty, StringComparison.Ordinal).Trim();
@@ -46,10 +54,83 @@ public static class AssBuilder
             outline.ToString(inv),
             Math.Clamp(c.Shadow, 0, 20).ToString(inv),
             "2", "80", "80",
-            Math.Clamp(c.MarginV, 0, 500).ToString(inv),
+            FitMargin(Math.Clamp(c.MarginV, 0, 500), videoAspect).ToString(inv),
             "1"
         });
     }
+
+    /// <summary>
+    /// Converts a margin measured from the edge of a 16:9 screen (1080 high) into one measured from the
+    /// edge of the picture, in script units (1080 = picture height). Text cannot be drawn on the bars.
+    /// </summary>
+    internal static int FitMargin(int margin, double videoAspect)
+    {
+        double pictureHeight = 1920 / videoAspect;
+        if (!double.IsFinite(pictureHeight) || pictureHeight <= 0 || pictureHeight >= 1078)
+        {
+            return margin;
+        }
+
+        double bar = (1080 - pictureHeight) / 2;
+        double fromPicture = Math.Max(margin - bar, Math.Min(margin, MinMarginPx));
+        return (int)Math.Round(fromPicture * 1080 / pictureHeight);
+    }
+
+    /// <summary>
+    /// Ends a line where the next one starts if they overlap by no more than a rounding error. ASS times
+    /// have 10 ms steps and ffmpeg rounds start and duration separately, so back-to-back lines can
+    /// overlap by 10 ms; libass then stacks the second line above the first for as long as it is shown.
+    /// </summary>
+    public static string FixRoundingOverlaps(string ass, out int changed)
+    {
+        changed = 0;
+        string[] lines = ass.Split('\n');
+        var events = new List<(int Line, string[] Fields, int Start, int End)>();
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (!lines[i].StartsWith("Dialogue:", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            // Layer, Start, End, ..., Text: only the first three fields are touched.
+            string[] f = lines[i].Split(',', 4);
+            if (f.Length == 4 && TryParseTime(f[1], out int start) && TryParseTime(f[2], out int end))
+            {
+                events.Add((i, f, start, end));
+            }
+        }
+
+        // Layers do not collide with each other, and neither do explicitly placed or moving signs.
+        foreach (var layer in events.Where(e => !FixedPosition.IsMatch(e.Fields[3])).GroupBy(e => e.Fields[0].Trim(), StringComparer.Ordinal))
+        {
+            int[] starts = layer.Select(e => e.Start).Distinct().Order().ToArray();
+            foreach (var e in layer)
+            {
+                int at = Array.BinarySearch(starts, Math.Max(e.End - MaxRoundingOverlapMs, e.Start + 1));
+                at = at < 0 ? ~at : at;
+                if (at < starts.Length && starts[at] < e.End)
+                {
+                    e.Fields[2] = FormatTime(starts[at]);
+                    lines[e.Line] = string.Join(',', e.Fields);
+                    changed++;
+                }
+            }
+        }
+
+        return changed == 0 ? ass : string.Join('\n', lines);
+    }
+
+    private static readonly Regex FixedPosition = new(@"\\(?:pos|move)\s*\(", RegexOptions.Compiled);
+
+    private static bool TryParseTime(string value, out int ms)
+    {
+        bool ok = TimeSpan.TryParseExact(value.Trim(), @"h\:mm\:ss\.ff", CultureInfo.InvariantCulture, out var t);
+        ms = (int)t.TotalMilliseconds;
+        return ok;
+    }
+
+    private static string FormatTime(int ms) => TimeSpan.FromMilliseconds(ms).ToString(@"h\:mm\:ss\.ff", CultureInfo.InvariantCulture);
 
     /// <summary>#RRGGBB -> &amp;HAABBGGRR.</summary>
     public static string ToAssColor(string? html, string fallback, int alpha)

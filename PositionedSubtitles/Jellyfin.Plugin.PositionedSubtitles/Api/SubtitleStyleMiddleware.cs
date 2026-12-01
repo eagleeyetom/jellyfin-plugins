@@ -217,7 +217,7 @@ public sealed class SubtitleStyleMiddleware
             return;
         }
 
-        string styleLine = AssBuilder.BuildStyleLine(style);
+        string styleLine = AssBuilder.BuildStyleLine(style, DisplayAspect(item.GetMediaStreams()));
         string hash = AssBuilder.StyleHash(styleLine);
         string codec = stream.Codec ?? string.Empty;
         string mime = MimeTypes.GetMimeType("file.ass") ?? "text/x-ssa";
@@ -239,6 +239,7 @@ public sealed class SubtitleStyleMiddleware
             {
                 string srt = Encoding.UTF8.GetString(srtBody);
                 string ass = AssBuilder.Patch(await AssBuilder.ConvertTextAsync(mediaEncoder.EncoderPath, srt, context.RequestAborted).ConfigureAwait(false), styleLine, hash);
+                ass = AssBuilder.FixRoundingOverlaps(ass, out _);
                 if (AssBuilder.CountDialogues(ass) == 0 && AssBuilder.CountSrtCues(srt) > 0)
                 {
                     throw new InvalidOperationException("conversion produced no dialogue");
@@ -266,7 +267,7 @@ public sealed class SubtitleStyleMiddleware
             }
         }
 
-        if (!AssCodecs.Contains(codec, StringComparer.OrdinalIgnoreCase) || !style.RecolorAss)
+        if (!AssCodecs.Contains(codec, StringComparer.OrdinalIgnoreCase))
         {
             await _next(context).ConfigureAwait(false);
             return;
@@ -279,19 +280,30 @@ public sealed class SubtitleStyleMiddleware
             try
             {
                 string text = Encoding.UTF8.GetString(body);
-                string restyled = AssBuilder.Restyle(text, style.PrimaryColor, hash, out int changedStyles);
-                if (changedStyles > 0 && AssBuilder.CountDialogues(restyled) == AssBuilder.CountDialogues(text))
+                int changedStyles = 0;
+                string restyled = style.RecolorAss ? AssBuilder.Restyle(text, style.PrimaryColor, hash, out changedStyles) : text;
+                restyled = AssBuilder.FixRoundingOverlaps(changedStyles > 0 ? restyled : text, out int fixedOverlaps);
+                if (changedStyles + fixedOverlaps > 0 && AssBuilder.CountDialogues(restyled) == AssBuilder.CountDialogues(text))
                 {
                     output = Encoding.UTF8.GetBytes(restyled);
                 }
             }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "Positioned subtitles: could not recolour {Path} stream {Index}", item.Path, index);
+                logger.LogWarning(ex, "Positioned subtitles: could not restyle {Path} stream {Index}", item.Path, index);
             }
         }
 
         await WriteAsync(context, output, contentType).ConfigureAwait(false);
+    }
+
+    /// <summary>Aspect ratio of the picture on screen; 16:9 when it cannot be told from the pixel size.</summary>
+    internal static double DisplayAspect(IEnumerable<MediaStream> streams)
+    {
+        var video = streams.FirstOrDefault(s => s.Type == MediaStreamType.Video);
+        return video is { Width: > 0, Height: > 0 } && video.IsAnamorphic != true && (video.Rotation ?? 0) % 180 == 0
+            ? (double)video.Width.Value / video.Height.Value
+            : 16.0 / 9.0;
     }
 
     private static bool HasPositioning(IPathManager pathManager, string sourceId, int index)
