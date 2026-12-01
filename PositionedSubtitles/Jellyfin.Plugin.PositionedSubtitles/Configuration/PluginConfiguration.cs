@@ -40,6 +40,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public bool SlashItalics { get; set; } = true;
 
+    /// <summary>Turn MicroDVD codes left in SRT ({y:i}, {C:$aaccff}) into tags or remove them, for everyone.</summary>
+    public bool MicroDvdCodes { get; set; } = true;
+
+    /// <summary>Remove lines added by subtitle sites from SRT, for everyone. Translators' names are kept.</summary>
+    public bool RemoveAds { get; set; } = true;
+
     /// <summary>Sidecar mode only: also write recoloured copies of embedded ASS/SSA tracks.</summary>
     public bool RestyleEmbeddedAss { get; set; } = true;
 

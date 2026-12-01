@@ -269,8 +269,8 @@ public class ConvertPositionedSubtitlesTask : IScheduledTask
             }
 
             string source = await File.ReadAllTextAsync(cachePath, Encoding.UTF8, ct).ConfigureAwait(false);
-            int positioned = AssBuilder.PositionTag.Matches(source).Count;
-            bool slashItalics = !isAss && config.SlashItalics && SlashItalics.IsUsedIn(source);
+            string cleaned = isAss ? source : SubtitleCleanup.ApplyToSrt(source, SubtitleCleanup.Enabled(config));
+            int positioned = AssBuilder.PositionTag.Matches(cleaned).Count;
             if (!isAss && config.OnlyPositioned && positioned == 0)
             {
                 continue;
@@ -295,12 +295,12 @@ public class ConvertPositionedSubtitlesTask : IScheduledTask
             }
             else
             {
-                string converted = slashItalics
-                    ? await AssBuilder.ConvertTextAsync(_mediaEncoder.EncoderPath, SlashItalics.Apply(source), ct).ConfigureAwait(false)
-                    : await AssBuilder.ConvertAsync(_mediaEncoder.EncoderPath, cachePath, ct).ConfigureAwait(false);
+                string converted = ReferenceEquals(cleaned, source)
+                    ? await AssBuilder.ConvertAsync(_mediaEncoder.EncoderPath, cachePath, ct).ConfigureAwait(false)
+                    : await AssBuilder.ConvertTextAsync(_mediaEncoder.EncoderPath, cleaned, ct).ConfigureAwait(false);
                 ass = AssBuilder.FixRoundingOverlaps(AssBuilder.Patch(converted, styleLine, styleHash), out _);
                 int dialogues = AssBuilder.CountDialogues(ass);
-                int cues = AssBuilder.CountSrtCues(source);
+                int cues = AssBuilder.CountSrtCues(cleaned);
                 int assPositioned = AssBuilder.PositionTag.Matches(ass).Count;
                 if (dialogues == 0 || dialogues < cues * 0.9 || assPositioned != positioned)
                 {

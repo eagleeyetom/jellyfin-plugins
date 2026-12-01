@@ -34,7 +34,7 @@ public sealed class TextItalicsTests
     [TestMethod]
     public void Json_RewritesTextAndKeepsEverythingElse()
     {
-        var events = JsonNode.Parse(SlashItalics.ApplyToResponse(Json, "js", true))!["TrackEvents"]!.AsArray();
+        var events = JsonNode.Parse(SubtitleCleanup.Apply(Json, "js", SubtitleCleanup.Detect(Json, "js")))!["TrackEvents"]!.AsArray();
         Assert.HasCount(2, events);
         Assert.AreEqual("<i>Na wysokości</i>\n<i>między</i>", (string?)events[0]!["Text"]);
         Assert.AreEqual(41710000L, (long)events[0]!["StartPositionTicks"]!);
@@ -48,7 +48,7 @@ public sealed class TextItalicsTests
     {
         Assert.AreEqual(
             Ass.Replace(@"/Raz, dwa\N/trzy", @"{\i1}Raz, dwa{\i0}\N{\i1}trzy{\i0}", StringComparison.Ordinal),
-            SlashItalics.ApplyToResponse(Ass, "ass", true));
+            SubtitleCleanup.Apply(Ass, "ass", SubtitleCleanup.Detect(Ass, "ass")));
     }
 
     [TestMethod]
@@ -57,8 +57,8 @@ public sealed class TextItalicsTests
     [DataRow("ass", "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,/Raz")]
     public void SingleMarkedLine_IsRewrittenOnlyWhenTheTrackIsKnown(string format, string body)
     {
-        Assert.AreSame(body, SlashItalics.ApplyToResponse(body, format, onlyIfUsed: true));
-        string known = SlashItalics.ApplyToResponse(body, format, onlyIfUsed: false);
+        Assert.AreSame(body, SubtitleCleanup.Apply(body, format, SubtitleCleanup.Detect(body, format)));
+        string known = SubtitleCleanup.Apply(body, format, SubtitleFixes.SlashItalics);
         Assert.AreNotEqual(body, known);
         Assert.DoesNotContain("/Raz", known);
         Assert.DoesNotContain("/- Nie", known);
@@ -78,7 +78,7 @@ public sealed class TextItalicsTests
             {
                 var r = await Request(format, body, new() { Live = live, External = external, Language = null });
                 Assert.AreEqual(200, r.Status);
-                Assert.AreEqual(SlashItalics.ApplyToResponse(body, format, false), r.Body);
+                Assert.AreEqual(SubtitleCleanup.Apply(body, format, SubtitleFixes.SlashItalics), r.Body);
                 Assert.AreNotEqual(body, r.Body);
                 Assert.AreEqual(Encoding.UTF8.GetByteCount(r.Body), r.Length);
             }
@@ -126,6 +126,22 @@ public sealed class TextItalicsTests
     }
 
     [TestMethod]
+    public async Task Middleware_RespectsEachSwitch()
+    {
+        const string body = "1\n00:00:01,000 --> 00:00:02,000\n/Raz\n/dwa\n\n2\n00:00:03,000 --> 00:00:04,000\n{y:i}Trzy\n\n3\n00:00:05,000 --> 00:00:06,000\nwww.napiprojekt.pl\n";
+        foreach (var fixes in new[] { SubtitleFixes.SlashItalics, SubtitleFixes.MicroDvdCodes, SubtitleFixes.Ads, SubtitleFixes.MicroDvdCodes | SubtitleFixes.Ads })
+        {
+            // Judged by the file, and by the response when the track has not been extracted yet.
+            foreach (string? file in new[] { body, null })
+            {
+                var r = await Request("srt", body, new() { File = file, External = file is not null, Only = fixes });
+                Assert.AreEqual(SubtitleCleanup.Apply(body, "srt", fixes), r.Body, $"{fixes}, extracted: {file is not null}");
+                Assert.AreNotEqual(body, r.Body);
+            }
+        }
+    }
+
+    [TestMethod]
     public async Task Middleware_PassesUnexpectedBodyThrough()
     {
         var r = await Request("js", "not json", new());
@@ -137,6 +153,7 @@ public sealed class TextItalicsTests
     {
         public bool Enabled { get; init; } = true;
         public bool Live { get; init; } = true;
+        public SubtitleFixes? Only { get; init; }
         public bool External { get; init; } = true;
         public bool Known { get; init; } = true;
         public string? Language { get; init; } = "pol";
@@ -156,7 +173,9 @@ public sealed class TextItalicsTests
         try
         {
             var plugin = new Plugin(PathsProxy.Create(root), XmlProxy.Create());
-            plugin.Configuration.SlashItalics = o.Enabled;
+            plugin.Configuration.SlashItalics = o.Only?.HasFlag(SubtitleFixes.SlashItalics) ?? o.Enabled;
+            plugin.Configuration.MicroDvdCodes = o.Only?.HasFlag(SubtitleFixes.MicroDvdCodes) ?? o.Enabled;
+            plugin.Configuration.RemoveAds = o.Only?.HasFlag(SubtitleFixes.Ads) ?? o.Enabled;
             plugin.Configuration.LiveStyling = o.Live;
 
             string file = Path.Combine(root, "track.srt");

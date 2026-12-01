@@ -19,25 +19,32 @@ For every user with an enabled style (Dashboard → Plugins → Positioned Subti
 
 | Track | What the client gets |
 | --- | --- |
-| SRT with `{\anN}` in a selected language, embedded or external | Announced as ASS and converted on the fly with the user's style; positioning works. `/` italics are turned into `<i>` first |
-| SRT without positioning tags | Unchanged (except `/` italics), so the client's own appearance settings still apply |
+| SRT with `{\anN}` in a selected language, embedded or external | Announced as ASS and converted on the fly with the user's style; positioning works. The text is cleaned up first |
+| SRT without positioning tags | Unchanged (except the clean-up below), so the client's own appearance settings still apply |
 | ASS/SSA in a selected language | Rounding overlaps removed (see below); if enabled in the style, white styles recoloured to the user's text colour; fonts, sizes, positions and coloured signs are kept |
-| Anything else, or users without a style | Jellyfin's normal response (except `/` italics) |
+| Anything else, or users without a style | Jellyfin's normal response (except the clean-up below) |
 
-`/` italics are separate: every SRT track that uses them gets real italics for **all** users, clients and languages, also without a style. Unless the track is converted to ASS because of `{\anN}`, its format stays, so the client's appearance and position settings apply.
+The text clean-up below (`/` italics, MicroDVD codes, adverts) is separate: it applies to every SRT track for **all** users, clients and languages, also without a style. Unless the track is converted to ASS because of `{\anN}`, its format stays, so the client's appearance and position settings apply.
 
-Only the clients listed in the settings get the changes in the table (default: `Jellyfin Web`, `Jellyfin for Tizen`, `Jellyfin for webOS`). Kodi and Android TV are left alone, apart from `/` italics.
+Only the clients listed in the settings get the changes in the table (default: `Jellyfin Web`, `Jellyfin for Tizen`, `Jellyfin for webOS`). Kodi and Android TV are left alone, apart from the clean-up.
 
 ### How it works
 
 - An HTTP middleware rewrites `Items/{id}/PlaybackInfo`. For the requesting user, positioned SRT tracks get codec `ass` and a `Stream.ass` URL. The subtitle URLs of the selected languages also get a `PsUser=<user id>` tag, because the libass worker downloads them without auth headers.
-- Every other subtitle response (JSON, VTT, SRT or ASS) that Jellyfin makes from an SRT track with `/` italics is rewritten with real italics on its way out.
+- Every other subtitle response (JSON, VTT, SRT or ASS) that Jellyfin makes from an SRT track is cleaned up on its way out if the track needs it (`/` italics, MicroDVD codes, adverts).
 - `Videos/.../Subtitles/{index}/Stream.ass` is served through Jellyfin's own `Stream.srt` response, so authorisation and stream-index handling stay Jellyfin's. The SRT is converted with Jellyfin's ffmpeg and the user's style. ASS responses are recoloured. If anything fails, the client gets Jellyfin's normal response.
 - The user comes from the request token; the `PsUser` tag is only a fallback. Changing the tag can only select another user's subtitle style; it gives no access to anything else.
 
 ### Slash italics
 
 A `/` at the start of a line makes that line italic, also after a dialogue dash or tags (`- /Tekst`, `{\an8}/Tekst`). A closing slash (`/Tekst/`) is removed. Slashes elsewhere (`24/7`, `km/h`) and `//` are left alone. A track needs at least two marked lines, so a single credit or OCR error does not count. External SRT files are read from disk to detect this; the files themselves are never changed.
+
+### Clean-up of SRT text
+
+Like slash italics, these apply to every SRT track for all users, clients and languages, only change what is sent, and can be switched off separately:
+
+- **MicroDVD codes** left by converters and shown as text: `{y:i}` makes its line italic, `{Y:i}` the rest of the cue (also `b`, `u`, `s`); colours, fonts, sizes and positions are removed. Other text in braces is kept.
+- **Adverts of subtitle sites:** lines of known services (NapiProjekt, Napisy24, OpenSubtitles, YTS and others) and `.:: site ::.` banners. Other web addresses and translators' names are kept. A cue left without text is removed.
 
 ### Line placement
 
@@ -61,6 +68,7 @@ Leaving `Write .ass files next to videos` on keeps the v1 behaviour instead.
 - **Languages:** ISO 639-2 or 639-1 codes, for example `pol` or `pl, en`.
 - **Only SRT tracks with positioning tags:** when unchecked, every SRT track in the selected languages gets the user's style.
 - **Show lines starting with "/" in italics:** on by default; applies to everyone and does not depend on live styling.
+- **Fix MicroDVD codes** and **Remove adverts of subtitle sites:** the same, see above.
 - **User styles:** for each user, an enable switch, font, size, colours, outline, shadow, bold, optional background box, vertical margin, and recolouring of ASS tracks. A live preview shows the result; libass on the TV can differ slightly.
 
 ## Build and install
@@ -78,5 +86,5 @@ The tests that pipe SRT through ffmpeg run only when `POSUBS_FFMPEG` points to a
 ## Limitations
 
 - It depends on the `PlaybackInfo` JSON shape and the subtitle URL format of Jellyfin 12; check it after major upgrades.
-- Slash italics can only be changed in subtitles the server sends. Clients that read the media files directly, embedded tracks played from the original file and burned-in subtitles keep the slash, and so does MicroDVD text saved as `.srt`.
+- Slash italics, MicroDVD codes and adverts can only be changed in subtitles the server sends. Clients that read the media files directly, embedded tracks played from the original file and burned-in subtitles are not fixed, and neither is MicroDVD text saved as `.srt`.
 - Burned-in subtitles (transcoding) and clients outside the configured list are not styled.
