@@ -67,7 +67,7 @@ public sealed class SubtitleStyleMiddleware
         bool get = HttpMethods.IsGet(context.Request.Method);
         if ((get || HttpMethods.IsPost(context.Request.Method)) && PlaybackInfoPath.IsMatch(path))
         {
-            await HandlePlaybackInfo(context, config, pathManager, localization, authContext, logger).ConfigureAwait(false);
+            await HandlePlaybackInfo(context, config, libraryManager, pathManager, localization, authContext, logger).ConfigureAwait(false);
             return;
         }
 
@@ -81,7 +81,7 @@ public sealed class SubtitleStyleMiddleware
         await _next(context).ConfigureAwait(false);
     }
 
-    private async Task HandlePlaybackInfo(HttpContext context, PluginConfiguration config, IPathManager pathManager, ILocalizationManager localization, IAuthorizationContext authContext, ILogger logger)
+    private async Task HandlePlaybackInfo(HttpContext context, PluginConfiguration config, ILibraryManager libraryManager, IPathManager pathManager, ILocalizationManager localization, IAuthorizationContext authContext, ILogger logger)
     {
         string? client = GetClient(context.Request);
         var clients = config.LiveClients.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -100,7 +100,7 @@ public sealed class SubtitleStyleMiddleware
             try
             {
                 var root = JsonNode.Parse(body);
-                int changed = Rewrite(root, config, userId, pathManager, localization);
+                int changed = Rewrite(root, config, userId, (sourceId, index, external) => FindSrt(libraryManager, pathManager, sourceId, index, external), localization);
                 if (changed > 0)
                 {
                     output = Encoding.UTF8.GetBytes(root!.ToJsonString());
@@ -122,7 +122,7 @@ public sealed class SubtitleStyleMiddleware
     /// user id, so the Stream.ass request (made by the libass worker) can pick the user's style even
     /// if it carries no token.
     /// </summary>
-    internal static int Rewrite(JsonNode? root, PluginConfiguration config, Guid userId, IPathManager pathManager, ILocalizationManager localization)
+    internal static int Rewrite(JsonNode? root, PluginConfiguration config, Guid userId, Func<string, int, bool, string?> findSrt, ILocalizationManager localization)
     {
         string tag = "PsUser=" + userId.ToString("N");
         var languages = LanguageMatcher.Parse(config.Languages);
@@ -165,7 +165,7 @@ public sealed class SubtitleStyleMiddleware
 
                 bool isExternal = s["IsExternal"]?.GetValue<bool>() == true;
                 int index = s["Index"]?.GetValue<int>() ?? -1;
-                if (config.OnlyPositioned && (isExternal || !HasPositioning(pathManager, sourceId, index)))
+                if (config.OnlyPositioned && !HasPositioning(findSrt(sourceId, index, isExternal)))
                 {
                     continue;
                 }
@@ -306,28 +306,50 @@ public sealed class SubtitleStyleMiddleware
             : 16.0 / 9.0;
     }
 
-    private static bool HasPositioning(IPathManager pathManager, string sourceId, int index)
+    private static string? FindSrt(ILibraryManager libraryManager, IPathManager pathManager, string sourceId, int index, bool isExternal)
     {
-        string? path = pathManager.GetSubtitlePath(sourceId, index, ".srt");
+        if (!isExternal)
+        {
+            return pathManager.GetSubtitlePath(sourceId, index, ".srt");
+        }
+
+        // Taken from the library rather than the response, whose paths may be substituted for the client.
+        return Guid.TryParse(sourceId, out var id)
+            ? libraryManager.GetItemById(id)?.GetMediaStreams().FirstOrDefault(s => s.Type == MediaStreamType.Subtitle && s.IsExternal && s.Index == index)?.Path
+            : null;
+    }
+
+    private static bool HasPositioning(string? path)
+    {
         if (path is null || !File.Exists(path))
         {
             return false;
         }
 
-        DateTime mtime = File.GetLastWriteTimeUtc(path);
-        if (PositionCache.TryGetValue(path, out var cached) && cached.Mtime == mtime)
+        try
         {
-            return cached.Positioned;
-        }
+            DateTime mtime = File.GetLastWriteTimeUtc(path);
+            if (PositionCache.TryGetValue(path, out var cached) && cached.Mtime == mtime)
+            {
+                return cached.Positioned;
+            }
 
-        bool positioned = AssBuilder.PositionTag.IsMatch(File.ReadAllText(path));
-        if (PositionCache.Count > 20000)
+            // The tag is ASCII, so without a BOM any single-byte decoding finds it, whatever the
+            // encoding of the file (UTF-8, windows-1250, ...).
+            bool positioned = AssBuilder.PositionTag.IsMatch(File.ReadAllText(path, Encoding.Latin1));
+            if (PositionCache.Count > 20000)
+            {
+                PositionCache.Clear();
+            }
+
+            PositionCache[path] = (mtime, positioned);
+            return positioned;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            PositionCache.Clear();
+            // One unreadable file must not cost the other tracks their styling.
+            return false;
         }
-
-        PositionCache[path] = (mtime, positioned);
-        return positioned;
     }
 
     /// <summary>Runs the rest of the pipeline uncompressed and without validators, capturing the body.</summary>

@@ -18,7 +18,7 @@ For every user with an enabled style (Dashboard → Plugins → Positioned Subti
 
 | Track | What the client gets |
 | --- | --- |
-| SRT with `{\anN}` in a selected language | Announced as ASS and converted on the fly with the user's style; positioning works |
+| SRT with `{\anN}` in a selected language, embedded or external | Announced as ASS and converted on the fly with the user's style; positioning works |
 | SRT without positioning tags | Unchanged, so the client's own appearance settings still apply |
 | ASS/SSA in a selected language | Rounding overlaps removed (see below); if enabled in the style, white styles recoloured to the user's text colour; fonts, sizes, positions and coloured signs are kept |
 | Anything else, or users without a style | Jellyfin's normal response |

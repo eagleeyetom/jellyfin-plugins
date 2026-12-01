@@ -3,7 +3,6 @@ using System.Text.Json.Nodes;
 using System.Xml.Serialization;
 using Jellyfin.Plugin.PositionedSubtitles.Api;
 using Jellyfin.Plugin.PositionedSubtitles.Configuration;
-using MediaBrowser.Controller.IO;
 using MediaBrowser.Model.Globalization;
 
 namespace Jellyfin.Plugin.PositionedSubtitles.Tests;
@@ -23,12 +22,12 @@ public sealed class LiveStylingTests
         ]}],"PlaySessionId":"z"}
         """;
 
-    private static (int Changed, JsonArray Streams) RunRewrite(PluginConfiguration config)
+    private static (int Changed, JsonArray Streams) RunRewrite(PluginConfiguration config, string? srtPath = null, bool external = false)
     {
         var root = JsonNode.Parse(PlaybackInfo);
+        root!["MediaSources"]![0]!["MediaStreams"]![1]!["IsExternal"] = external;
         var localization = DispatchProxy.Create<ILocalizationManager, NullProxy>();
-        var paths = DispatchProxy.Create<IPathManager, NullProxy>();
-        int changed = SubtitleStyleMiddleware.Rewrite(root, config, User, paths, localization);
+        int changed = SubtitleStyleMiddleware.Rewrite(root, config, User, (_, _, _) => srtPath, localization);
         return (changed, root!["MediaSources"]![0]!["MediaStreams"]!.AsArray());
     }
 
@@ -50,6 +49,37 @@ public sealed class LiveStylingTests
     {
         var (changed, streams) = RunRewrite(new PluginConfiguration { OnlyPositioned = true });
         Assert.AreEqual(1, changed);
+        Assert.AreEqual("subrip", (string?)streams[1]!["Codec"]);
+    }
+
+    private const string Positioned = "1\n00:00:01,000 --> 00:00:02,000\n{\\an8}Napis.\n";
+    private const string Plain = "1\n00:00:01,000 --> 00:00:02,000\nJazda 24/7, 100 km/h.\n";
+
+    [TestMethod]
+    [DataRow(Plain, "subrip")]
+    [DataRow(Positioned, "ass")]
+    public void Rewrite_OnlyPositioned_ConvertsPositionedTracksOnly(string srt, string codec)
+    {
+        foreach (bool external in new[] { true, false })
+        {
+            string path = Path.GetTempFileName();
+            try
+            {
+                File.WriteAllText(path, srt);
+                var (_, streams) = RunRewrite(new PluginConfiguration(), path, external);
+                Assert.AreEqual(codec, (string?)streams[1]!["Codec"], $"external: {external}");
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Rewrite_MissingExternalFile_IsLeftAlone()
+    {
+        var (_, streams) = RunRewrite(new PluginConfiguration(), "/nonexistent/x.srt", external: true);
         Assert.AreEqual("subrip", (string?)streams[1]!["Codec"]);
     }
 
