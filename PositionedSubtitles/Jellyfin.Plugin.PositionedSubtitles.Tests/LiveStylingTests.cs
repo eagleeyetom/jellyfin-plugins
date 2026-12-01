@@ -52,12 +52,15 @@ public sealed class LiveStylingTests
         Assert.AreEqual("subrip", (string?)streams[1]!["Codec"]);
     }
 
+    private const string Slashes = "1\n00:00:01,000 --> 00:00:02,000\n/Poprzednio w Jericho:\n\n2\n00:00:03,000 --> 00:00:04,000\n/Za\u017c\u00f3\u0142\u0107.\n";
     private const string Positioned = "1\n00:00:01,000 --> 00:00:02,000\n{\\an8}Napis.\n";
     private const string Plain = "1\n00:00:01,000 --> 00:00:02,000\nJazda 24/7, 100 km/h.\n";
 
     [TestMethod]
+    [DataRow(Slashes, "subrip")]
     [DataRow(Plain, "subrip")]
     [DataRow(Positioned, "ass")]
+    [DataRow(Positioned + Slashes, "ass")]
     public void Rewrite_OnlyPositioned_ConvertsPositionedTracksOnly(string srt, string codec)
     {
         foreach (bool external in new[] { true, false })
@@ -114,6 +117,7 @@ public sealed class LiveStylingTests
         const string v1 = "<?xml version=\"1.0\"?><PluginConfiguration xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\"><Languages>pol</Languages><FontName>Arial</FontName><PrimaryColor>#FFFF00</PrimaryColor><DryRun>false</DryRun></PluginConfiguration>";
         var legacy = (PluginConfiguration)serializer.Deserialize(new StringReader(v1))!;
         Assert.AreEqual("pol", legacy.Languages);
+        Assert.IsTrue(legacy.SlashItalics, "existing installs get slash italics");
         Assert.AreEqual(0, legacy.UserStyles.Count);
         Assert.AreEqual("#FFFFFF", legacy.Style.PrimaryColor, "v1 flat style fields are ignored");
     }

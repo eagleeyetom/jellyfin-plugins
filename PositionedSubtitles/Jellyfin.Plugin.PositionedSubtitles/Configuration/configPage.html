@@ -23,6 +23,10 @@
                     <label><input is="emby-checkbox" type="checkbox" id="chkOnlyPositioned" /><span>Only SRT tracks with positioning tags</span></label>
                     <div class="fieldDescription checkboxFieldDescription">When unchecked, every SRT track in the selected languages is styled (and the client's own SRT appearance settings stop applying).</div>
                 </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label><input is="emby-checkbox" type="checkbox" id="chkSlashItalics" /><span>Show lines starting with "/" in italics</span></label>
+                    <div class="fieldDescription checkboxFieldDescription">Common in Polish SRT files, but no client understands it. Every SRT track with at least two such lines gets real italics, for all users, clients and languages, even without a user style. Unless it is also converted for positioning, it keeps the client's own appearance and position settings.</div>
+                </div>
                 <div class="inputContainer">
                     <input is="emby-input" type="text" id="txtLiveClients" label="Clients (Authorization Client= names)" />
                 </div>
@@ -100,7 +104,7 @@
         (function () {
             var pluginId = "2f8a634e-fa86-4c06-bfa1-a50c1c53908a";
             var globals = [
-                ['#txtLanguages', 'Languages', 'value'], ['#chkLive', 'LiveStyling', 'checked'], ['#chkOnlyPositioned', 'OnlyPositioned', 'checked'],
+                ['#txtLanguages', 'Languages', 'value'], ['#chkLive', 'LiveStyling', 'checked'], ['#chkOnlyPositioned', 'OnlyPositioned', 'checked'], ['#chkSlashItalics', 'SlashItalics', 'checked'],
                 ['#txtLiveClients', 'LiveClients', 'value'], ['#chkRepair', 'RepairShiftedCache', 'checked'],
                 ['#chkExtractMissing', 'ExtractMissing', 'checked'], ['#chkSidecars', 'WriteSidecarFiles', 'checked'], ['#chkDryRun', 'DryRun', 'checked']
             ];

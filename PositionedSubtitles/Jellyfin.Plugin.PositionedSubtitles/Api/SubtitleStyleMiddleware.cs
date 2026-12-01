@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.PositionedSubtitles.Configuration;
 using Jellyfin.Plugin.PositionedSubtitles.Services;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.IO;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.MediaEncoding;
@@ -28,6 +29,9 @@ namespace Jellyfin.Plugin.PositionedSubtitles.Api;
 ///    and honours positioning (its text renderer strips {\anN}).
 ///  - Stream.ass: SRT tracks are converted on the fly with the configured style; ASS tracks are
 ///    served with their white styles recoloured.
+///  - Any other subtitle response made from an SRT track with "/" italics gets real italics, for
+///    every user, client and language, since no client understands the slashes. The format is kept,
+///    so the client's own appearance settings and position still apply.
 /// Any failure falls back to Jellyfin's normal response.
 /// </summary>
 public sealed class SubtitleStyleMiddleware
@@ -36,9 +40,10 @@ public sealed class SubtitleStyleMiddleware
     private static readonly Regex SubtitlePath = new(@"/Videos/(?<item>[0-9a-fA-F-]{32,36})/(?<ms>[^/]+)/Subtitles/(?<idx>\d+)(?:/(?<ticks>\d+))?/Stream\.(?<fmt>[A-Za-z]+)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex StreamExt = new(@"/Stream\.[A-Za-z]+(?=\?|$)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex ClientField = new(@"Client=""(?<c>[^""]*)""", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly string[] ItalicsFormats = { "js", "json", "vtt", "srt", "subrip", "ass", "ssa" };
     private static readonly string[] SrtCodecs = { "subrip", "srt" };
     private static readonly string[] AssCodecs = { "ass", "ssa" };
-    private static readonly ConcurrentDictionary<string, (DateTime Mtime, bool Positioned)> PositionCache = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, (DateTime Mtime, SrtFeatures Features)> FeatureCache = new(StringComparer.Ordinal);
 
     private readonly RequestDelegate _next;
 
@@ -58,27 +63,106 @@ public sealed class SubtitleStyleMiddleware
     {
         var config = Plugin.Instance?.Configuration;
         string path = context.Request.Path.Value ?? string.Empty;
-        if (config is null || !config.LiveStyling || path.Length == 0)
+        if (config is null || (!config.LiveStyling && !config.SlashItalics) || path.Length == 0)
         {
             await _next(context).ConfigureAwait(false);
             return;
         }
 
         bool get = HttpMethods.IsGet(context.Request.Method);
-        if ((get || HttpMethods.IsPost(context.Request.Method)) && PlaybackInfoPath.IsMatch(path))
+        if (config.LiveStyling && (get || HttpMethods.IsPost(context.Request.Method)) && PlaybackInfoPath.IsMatch(path))
         {
             await HandlePlaybackInfo(context, config, libraryManager, pathManager, localization, authContext, logger).ConfigureAwait(false);
             return;
         }
 
         var sub = get ? SubtitlePath.Match(path) : Match.Empty;
-        if (sub.Success && AssCodecs.Contains(sub.Groups["fmt"].Value, StringComparer.OrdinalIgnoreCase))
+        if (config.LiveStyling && sub.Success && AssCodecs.Contains(sub.Groups["fmt"].Value, StringComparer.OrdinalIgnoreCase))
         {
-            await HandleAssStream(context, sub, config, libraryManager, mediaEncoder, localization, authContext, logger).ConfigureAwait(false);
+            await HandleAssStream(context, sub, config, libraryManager, pathManager, mediaEncoder, localization, authContext, logger).ConfigureAwait(false);
             return;
         }
 
-        await _next(context).ConfigureAwait(false);
+        await ServeWithItalics(context, sub, config, libraryManager, pathManager, logger).ConfigureAwait(false);
+    }
+
+    /// <summary>Lets Jellyfin answer, turning slash italics into real ones if the track is an SRT that uses them.</summary>
+    private async Task ServeWithItalics(HttpContext context, Match sub, PluginConfiguration config, ILibraryManager libraryManager, IPathManager pathManager, ILogger logger)
+    {
+        string format = sub.Success ? sub.Groups["fmt"].Value : string.Empty;
+        var usage = config.SlashItalics && ItalicsFormats.Contains(format, StringComparer.OrdinalIgnoreCase)
+            ? FindSlashItalics(sub, libraryManager, pathManager, logger)
+            : SlashUsage.No;
+        if (usage == SlashUsage.No)
+        {
+            await _next(context).ConfigureAwait(false);
+            return;
+        }
+
+        var (status, body, contentType) = await CaptureAsync(context).ConfigureAwait(false);
+        byte[] output = body;
+        if (status == StatusCodes.Status200OK)
+        {
+            try
+            {
+                string text = Encoding.UTF8.GetString(body).TrimStart('\uFEFF');
+                string italic = SlashItalics.ApplyToResponse(text, format, onlyIfUsed: usage == SlashUsage.Unknown);
+                if (!ReferenceEquals(italic, text))
+                {
+                    output = Encoding.UTF8.GetBytes(italic);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Positioned subtitles: could not apply slash italics to {Path}", context.Request.Path);
+            }
+        }
+
+        await WriteAsync(context, output, contentType).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Decided from the whole file rather than the response, which may be a short segment (HLS). An
+    /// embedded track that has not been extracted yet can only be judged by the response.
+    /// </summary>
+    private static SlashUsage FindSlashItalics(Match sub, ILibraryManager libraryManager, IPathManager pathManager, ILogger logger)
+    {
+        try
+        {
+            string sourceId = sub.Groups["ms"].Value;
+            int index = int.Parse(sub.Groups["idx"].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var stream = FindItem(libraryManager, sub)?.GetMediaStreams().FirstOrDefault(s => s.Type == MediaStreamType.Subtitle && s.Index == index);
+            if (stream is null || !SrtCodecs.Contains(stream.Codec ?? string.Empty, StringComparer.OrdinalIgnoreCase))
+            {
+                return SlashUsage.No;
+            }
+
+            string? file = stream.IsExternal ? stream.Path : pathManager.GetSubtitlePath(sourceId, index, ".srt");
+            if (file is null || !File.Exists(file))
+            {
+                return SlashUsage.Unknown;
+            }
+
+            return Inspect(file).HasFlag(SrtFeatures.SlashItalics) ? SlashUsage.Yes : SlashUsage.No;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Positioned subtitles: could not check a subtitle track for slash italics");
+            return SlashUsage.No;
+        }
+    }
+
+    private static BaseItem? FindItem(ILibraryManager libraryManager, Match sub)
+    {
+        return (Guid.TryParse(sub.Groups["ms"].Value, out var sourceId) ? libraryManager.GetItemById(sourceId) : null)
+               ?? (Guid.TryParse(sub.Groups["item"].Value, out var itemId) ? libraryManager.GetItemById(itemId) : null);
+    }
+
+    private enum SlashUsage
+    {
+        No,
+        Yes,
+        Unknown
     }
 
     private async Task HandlePlaybackInfo(HttpContext context, PluginConfiguration config, ILibraryManager libraryManager, IPathManager pathManager, ILocalizationManager localization, IAuthorizationContext authContext, ILogger logger)
@@ -165,7 +249,8 @@ public sealed class SubtitleStyleMiddleware
 
                 bool isExternal = s["IsExternal"]?.GetValue<bool>() == true;
                 int index = s["Index"]?.GetValue<int>() ?? -1;
-                if (config.OnlyPositioned && !HasPositioning(findSrt(sourceId, index, isExternal)))
+                // {\an} needs ASS (slashes become <i> before that conversion); "/" alone stays SRT.
+                if (config.OnlyPositioned && !Inspect(findSrt(sourceId, index, isExternal)).HasFlag(SrtFeatures.Positioned))
                 {
                     continue;
                 }
@@ -179,7 +264,7 @@ public sealed class SubtitleStyleMiddleware
         return changed;
     }
 
-    private async Task HandleAssStream(HttpContext context, Match m, PluginConfiguration config, ILibraryManager libraryManager, IMediaEncoder mediaEncoder, ILocalizationManager localization, IAuthorizationContext authContext, ILogger logger)
+    private async Task HandleAssStream(HttpContext context, Match m, PluginConfiguration config, ILibraryManager libraryManager, IPathManager pathManager, IMediaEncoder mediaEncoder, ILocalizationManager localization, IAuthorizationContext authContext, ILogger logger)
     {
         Guid userId = await ResolveUserAsync(context, authContext).ConfigureAwait(false);
         if (userId == Guid.Empty && context.Request.Query.TryGetValue("PsUser", out var tagged) && Guid.TryParse(tagged.ToString(), out var taggedId))
@@ -190,7 +275,7 @@ public sealed class SubtitleStyleMiddleware
         var style = config.FindUserStyle(userId);
         if (style is null)
         {
-            await _next(context).ConfigureAwait(false);
+            await ServeWithItalics(context, m, config, libraryManager, pathManager, logger).ConfigureAwait(false);
             return;
         }
 
@@ -205,15 +290,13 @@ public sealed class SubtitleStyleMiddleware
             ticks = Math.Max(ticks, qt);
         }
 
-        string sourceId = m.Groups["ms"].Value;
         int index = int.Parse(m.Groups["idx"].Value, System.Globalization.CultureInfo.InvariantCulture);
-        var item = (Guid.TryParse(sourceId, out var sid) ? libraryManager.GetItemById(sid) : null)
-                   ?? libraryManager.GetItemById(Guid.Parse(m.Groups["item"].Value));
+        var item = FindItem(libraryManager, m);
         var stream = item?.GetMediaStreams().FirstOrDefault(s => s.Type == MediaStreamType.Subtitle && s.Index == index);
         var languages = LanguageMatcher.Parse(config.Languages);
         if (item is null || stream is null || ticks != 0 || !LanguageMatcher.Matches(localization, stream.Language, languages))
         {
-            await _next(context).ConfigureAwait(false);
+            await ServeWithItalics(context, m, config, libraryManager, pathManager, logger).ConfigureAwait(false);
             return;
         }
 
@@ -238,6 +321,11 @@ public sealed class SubtitleStyleMiddleware
             try
             {
                 string srt = Encoding.UTF8.GetString(srtBody);
+                if (config.SlashItalics)
+                {
+                    srt = SlashItalics.Apply(srt);
+                }
+
                 string ass = AssBuilder.Patch(await AssBuilder.ConvertTextAsync(mediaEncoder.EncoderPath, srt, context.RequestAborted).ConfigureAwait(false), styleLine, hash);
                 ass = AssBuilder.FixRoundingOverlaps(ass, out _);
                 if (AssBuilder.CountDialogues(ass) == 0 && AssBuilder.CountSrtCues(srt) > 0)
@@ -269,7 +357,7 @@ public sealed class SubtitleStyleMiddleware
 
         if (!AssCodecs.Contains(codec, StringComparer.OrdinalIgnoreCase))
         {
-            await _next(context).ConfigureAwait(false);
+            await ServeWithItalics(context, m, config, libraryManager, pathManager, logger).ConfigureAwait(false);
             return;
         }
 
@@ -319,37 +407,47 @@ public sealed class SubtitleStyleMiddleware
             : null;
     }
 
-    private static bool HasPositioning(string? path)
+    private static SrtFeatures Inspect(string? path)
     {
         if (path is null || !File.Exists(path))
         {
-            return false;
+            return SrtFeatures.None;
         }
 
         try
         {
             DateTime mtime = File.GetLastWriteTimeUtc(path);
-            if (PositionCache.TryGetValue(path, out var cached) && cached.Mtime == mtime)
+            if (FeatureCache.TryGetValue(path, out var cached) && cached.Mtime == mtime)
             {
-                return cached.Positioned;
+                return cached.Features;
             }
 
-            // The tag is ASCII, so without a BOM any single-byte decoding finds it, whatever the
-            // encoding of the file (UTF-8, windows-1250, ...).
-            bool positioned = AssBuilder.PositionTag.IsMatch(File.ReadAllText(path, Encoding.Latin1));
-            if (PositionCache.Count > 20000)
+            // Both markers are ASCII, so without a BOM any single-byte decoding finds them, whatever
+            // the encoding of the file (UTF-8, windows-1250, ...).
+            string text = File.ReadAllText(path, Encoding.Latin1);
+            var features = (AssBuilder.PositionTag.IsMatch(text) ? SrtFeatures.Positioned : SrtFeatures.None)
+                           | (SlashItalics.IsUsedIn(text) ? SrtFeatures.SlashItalics : SrtFeatures.None);
+            if (FeatureCache.Count > 20000)
             {
-                PositionCache.Clear();
+                FeatureCache.Clear();
             }
 
-            PositionCache[path] = (mtime, positioned);
-            return positioned;
+            FeatureCache[path] = (mtime, features);
+            return features;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // One unreadable file must not cost the other tracks their styling.
-            return false;
+            return SrtFeatures.None;
         }
+    }
+
+    [Flags]
+    private enum SrtFeatures
+    {
+        None = 0,
+        Positioned = 1,
+        SlashItalics = 2
     }
 
     /// <summary>Runs the rest of the pipeline uncompressed and without validators, capturing the body.</summary>

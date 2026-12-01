@@ -34,6 +34,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Only convert tracks that contain {\anN} tags. When false every matching SRT track is converted.</summary>
     public bool OnlyPositioned { get; set; } = true;
 
+    /// <summary>
+    /// Show lines starting with "/" in italics (common in Polish SRT), for every user, client and language.
+    /// Tracks without {\anN} keep their format, so the client's own subtitle settings still apply to them.
+    /// </summary>
+    public bool SlashItalics { get; set; } = true;
+
     /// <summary>Sidecar mode only: also write recoloured copies of embedded ASS/SSA tracks.</summary>
     public bool RestyleEmbeddedAss { get; set; } = true;
 
