@@ -25,7 +25,7 @@ A personal fork of [Atilil/jellyfin-plugins](https://github.com/Atilil/jellyfin-
 [![BadgeFin Release](https://img.shields.io/github/v/release/eagleeyetom/jellyfin-plugins?filter=badgefin-*&label=release&color=00A4DC)](https://github.com/eagleeyetom/jellyfin-plugins/releases)
 
 <p align="center">
-    <img src="BadgeFin/Jellyfin.Plugin.BadgeFin/BadgeFin.png" width="200" />
+    <img src="BadgeFin/Jellyfin.Plugin.BadgeFin/BadgeFin.png" width="800" />
 </p>
 
 Adds quality badges for resolution, HDR, video codec, audio, languages, and subtitles to media posters and thumbnails. Badges are applied server-side via HTTP middleware, visible on all Jellyfin clients without client-side configuration.
@@ -53,7 +53,7 @@ Adds quality badges for resolution, HDR, video codec, audio, languages, and subt
 [![Metadata Notifier Release](https://img.shields.io/github/v/release/eagleeyetom/jellyfin-plugins?filter=metadatanotifier-*&label=release&color=00A4DC)](https://github.com/eagleeyetom/jellyfin-plugins/releases)
 
 <p align="center">
-    <img src="MetadataNotifier/Jellyfin.Plugin.MetadataNotifier/MetadataNotifier.png" width="200" />
+    <img src="MetadataNotifier/Jellyfin.Plugin.MetadataNotifier/MetadataNotifier.png" width="800" />
 </p>
 
 Sends on-screen toast notifications when playback starts on any client, displaying HDR metadata systems (HDR10+, Dolby Vision, HDR10, HLG, SDR), audio codecs (TrueHD Atmos, DTS-HD MA), and transcoding status.
@@ -73,7 +73,7 @@ Sends on-screen toast notifications when playback starts on any client, displayi
 [![Positioned Subtitles Release](https://img.shields.io/github/v/release/eagleeyetom/jellyfin-plugins?filter=positionedsubtitles-*&label=release&color=00A4DC)](https://github.com/eagleeyetom/jellyfin-plugins/releases)
 
 <p align="center">
-    <img src="PositionedSubtitles/Jellyfin.Plugin.PositionedSubtitles/PositionedSubtitles.png" width="200" />
+    <img src="PositionedSubtitles/Jellyfin.Plugin.PositionedSubtitles/PositionedSubtitles.png" width="800" />
 </p>
 
 Gives each user a separate subtitle style in the web client and the Tizen and webOS apps, and makes `{\anN}` positioning in SRT work there. Subtitles are styled while they are served: positioned SRT tracks become styled ASS, and white ASS tracks are recoloured. Media files are never modified. A scheduled task also repairs Jellyfin's subtitle cache when external subtitle files shift the stream indices.

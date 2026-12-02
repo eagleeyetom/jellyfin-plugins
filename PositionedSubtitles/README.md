@@ -1,7 +1,7 @@
 # Positioned Subtitles
 
 <p align="center">
-    <img src="Jellyfin.Plugin.PositionedSubtitles/PositionedSubtitles.png" width="200" />
+    <img src="Jellyfin.Plugin.PositionedSubtitles/PositionedSubtitles.png" width="800" />
 </p>
 
 Per-user subtitle styles and working SRT positioning for the Jellyfin web client and the TV apps built on it (Tizen, webOS). Nothing is written to the media folders: subtitles are styled while they are being served.
