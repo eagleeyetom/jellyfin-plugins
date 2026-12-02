@@ -145,11 +145,19 @@
     "guid": "2f8a634e-fa86-4c06-bfa1-a50c1c53908a",
     "name": "Positioned Subtitles",
     "overview": "Per-user subtitle styles and SRT positioning for web and TV clients",
-    "description": "Positioned Subtitles gives each Jellyfin user a separate subtitle style in the web client and Tizen/webOS TV apps, and makes {\\anN} positioning in SRT work on the fly. Positioned SRT tracks are served as styled ASS, white ASS tracks are recoloured to the user's style without modifying media folders, and a scheduled maintenance task keeps subtitle cache stream indices consistent when external subtitles are added or removed.",
+    "description": "Positioned Subtitles gives each Jellyfin user a separate subtitle style in the web client and Tizen/webOS TV apps, and makes {\\anN} positioning in SRT work on the fly. Positioned SRT tracks are served as styled ASS and white ASS tracks are recoloured to the user's style. For everyone, it shows Polish \"/\" lines in italics, fixes MicroDVD codes and removes adverts of subtitle sites. Media folders are never modified, and a scheduled maintenance task keeps subtitle cache stream indices consistent when external subtitles are added or removed.",
     "owner": "eagleeyetom",
     "category": "Subtitles",
     "imageUrl": "https://raw.githubusercontent.com/eagleeyetom/jellyfin-plugins/main/PositionedSubtitles/Jellyfin.Plugin.PositionedSubtitles/PositionedSubtitles.png",
     "versions": [
+      {
+        "version": "2.2.0.0",
+        "changelog": "Clearer settings page with a 16:9 preview; new user styles start from the subtitle look the user has in Jellyfin; user styles are kept in their own file (moved automatically from v2.1); lines starting with \"/\" shown in italics, MicroDVD codes fixed and subtitle-site adverts removed for everyone; external positioned SRT converted too; ASS lines no longer jump up and the margin fits films wider than 16:9; plugin image no longer cropped.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/eagleeyetom/jellyfin-plugins/releases/download/positionedsubtitles-2.2.0.0/positionedsubtitles-2.2.0.0.zip",
+        "checksum": "00000000000000000000000000000000",
+        "timestamp": "2026-12-02T00:00:00Z"
+      },
       {
         "version": "2.1.0.0",
         "changelog": "Initial catalog release: per-user subtitle styles with live preview and optional background box, on-the-fly SRT {\\anN} positioning to ASS conversion for web, Tizen, and webOS clients, white ASS track recolouring, and scheduled subtitle cache stream index repair.",

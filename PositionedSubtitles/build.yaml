@@ -9,6 +9,16 @@ artifacts:
   - path: Jellyfin.Plugin.PositionedSubtitles/PositionedSubtitles.png
     type: Icon
 changelog: |
+  ## v2.2.0.0 (2026-12-02)
+  - Rework the settings page: clearer sections, a card per user and a 16:9 preview with a line at the top of the screen
+  - A new user style starts from the subtitle look the user has in Jellyfin (the web app's settings saved in this browser, or Jellyfin's defaults); "Match the current Jellyfin look" copies it again
+  - Keep user styles in their own file (plugins/configurations/Jellyfin.Plugin.PositionedSubtitles.UserStyles.json); styles saved by v2.1 are moved there on the first start
+  - Show lines starting with "/" in italics (common in Polish SRT), for every user, client and language
+  - Turn MicroDVD codes such as {y:i} into real italics, bold or underline and remove the rest
+  - Remove adverts of subtitle sites from SRT text
+  - Convert external SRT files with positioning tags too
+  - Keep ASS lines from jumping up because of rounding overlaps, and fit the vertical margin to films wider than 16:9
+  - Wide plugin image so it is no longer cropped in the plugin list
   ## v2.1.0.0 (2026-11-19)
   - Separate subtitle style per Jellyfin user, set on the settings page with a live preview; users without a style get Jellyfin's normal subtitles
   - Add an optional background box behind the text
