@@ -1,6 +1,4 @@
-using System;
 using System.Collections.Generic;
-using System.Linq;
 using MediaBrowser.Model.Plugins;
 
 namespace Jellyfin.Plugin.PositionedSubtitles.Configuration;
@@ -19,8 +17,14 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Client names (Authorization "Client=") for which SRT tracks are announced as ASS.</summary>
     public string LiveClients { get; set; } = "Jellyfin Web, Jellyfin for Tizen, Jellyfin for webOS";
 
-    /// <summary>Per-user styles. Users without an enabled entry get Jellyfin's normal subtitles.</summary>
+    /// <summary>
+    /// Per-user styles of v2.1. They now live in their own file (<see cref="UserStyleStore"/>);
+    /// this list is only read to move them there and is empty afterwards.
+    /// </summary>
     public List<UserStyle> UserStyles { get; set; } = new();
+
+    /// <summary>Keeps the empty legacy element out of the XML file.</summary>
+    public bool ShouldSerializeUserStyles() => UserStyles.Count > 0;
 
     /// <summary>
     /// Old behaviour: write .ass files next to the videos with <see cref="Style"/>. When false, the
@@ -60,9 +64,4 @@ public class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>Log what would be done without touching any file.</summary>
     public bool DryRun { get; set; }
-
-    public UserStyle? FindUserStyle(Guid userId)
-    {
-        return userId == Guid.Empty ? null : UserStyles.FirstOrDefault(u => u.Enabled && u.Matches(userId));
-    }
 }

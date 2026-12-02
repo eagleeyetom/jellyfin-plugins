@@ -87,16 +87,65 @@ public sealed class LiveStylingTests
     }
 
     [TestMethod]
-    public void FindUserStyle_MatchesEnabledUsersOnly()
+    public void UserStyleStore_FindsEnabledUsersOnly_AndKeepsThemInItsOwnFile()
     {
+        string path = Path.Combine(Directory.CreateTempSubdirectory().FullName, UserStyleStore.FileName);
+        var store = new UserStyleStore(path);
+        Assert.AreEqual(0, store.GetAll().Count);
+
+        store.Save(new[]
+        {
+            new UserStyle { UserId = "11111111-2222-3333-4444-555555555555", UserName = "A", PrimaryColor = "#00FF00" },
+            new UserStyle { UserId = "aaaaaaaa222233334444555555555555", UserName = "B", Enabled = false },
+            new UserStyle { UserId = "not a guid", UserName = "C" },
+        });
+
+        Assert.AreEqual("A", store.Find(Guid.Parse("11111111-2222-3333-4444-555555555555"))?.UserName);
+        Assert.IsNull(store.Find(Guid.Parse("aaaaaaaa222233334444555555555555")));
+        Assert.IsNull(store.Find(Guid.NewGuid()));
+        Assert.IsNull(store.Find(Guid.Empty));
+
+        var reloaded = new UserStyleStore(path).GetAll();
+        Assert.AreEqual(2, reloaded.Count);
+        Assert.AreEqual("11111111222233334444555555555555", reloaded[0].UserId, "ids are stored without dashes");
+        Assert.AreEqual("#00FF00", reloaded[0].PrimaryColor);
+        Assert.IsFalse(reloaded[1].Enabled);
+    }
+
+    [TestMethod]
+    public void UserStyleStore_KeepsACopyOfABrokenFile()
+    {
+        string path = Path.Combine(Directory.CreateTempSubdirectory().FullName, UserStyleStore.FileName);
+        File.WriteAllText(path, "{ not json");
+
+        Assert.AreEqual(0, new UserStyleStore(path).GetAll().Count);
+        Assert.AreEqual("{ not json", File.ReadAllText(path + ".broken"));
+    }
+
+    [TestMethod]
+    public void Plugin_MovesV21StylesOutOfTheXmlConfiguration()
+    {
+        string root = Directory.CreateTempSubdirectory().FullName;
         var config = new PluginConfiguration();
         config.UserStyles.Add(new UserStyle { UserId = "11111111222233334444555555555555", UserName = "A" });
-        config.UserStyles.Add(new UserStyle { UserId = "aaaaaaaa222233334444555555555555", UserName = "B", Enabled = false });
+        var instance = typeof(Plugin).GetProperty(nameof(Plugin.Instance))!;
+        object? previous = instance.GetValue(null);
+        try
+        {
+            var plugin = new Plugin(PathsProxy.Create(root), XmlProxy.Create(config));
+            Assert.AreEqual(0, plugin.Configuration.UserStyles.Count);
+            Assert.AreEqual("A", new UserStyleStore(Path.Combine(root, UserStyleStore.FileName)).Find(User)?.UserName);
 
-        Assert.AreEqual("A", config.FindUserStyle(Guid.Parse("11111111-2222-3333-4444-555555555555"))?.UserName);
-        Assert.IsNull(config.FindUserStyle(Guid.Parse("aaaaaaaa222233334444555555555555")));
-        Assert.IsNull(config.FindUserStyle(Guid.NewGuid()));
-        Assert.IsNull(config.FindUserStyle(Guid.Empty));
+            var posted = new PluginConfiguration();
+            posted.UserStyles.Add(new UserStyle { UserId = "11111111222233334444555555555555", UserName = "A2" });
+            plugin.UpdateConfiguration(posted);
+            Assert.AreEqual(0, plugin.Configuration.UserStyles.Count);
+            Assert.AreEqual("A2", plugin.UserStyles.Find(User)?.UserName);
+        }
+        finally
+        {
+            instance.SetValue(null, previous);
+        }
     }
 
     [TestMethod]
@@ -110,7 +159,7 @@ public sealed class LiveStylingTests
         var writer = new StringWriter();
         serializer.Serialize(writer, config);
         var back = (PluginConfiguration)serializer.Deserialize(new StringReader(writer.ToString()))!;
-        Assert.AreEqual(2, back.UserStyles.Count);
+        Assert.AreEqual(2, back.UserStyles.Count, "v2.1 files still load, so the styles can be moved out");
         Assert.AreEqual("#00FF00", back.UserStyles[0].PrimaryColor);
         Assert.IsFalse(back.UserStyles[1].Enabled);
 
@@ -120,6 +169,10 @@ public sealed class LiveStylingTests
         Assert.IsTrue(legacy.SlashItalics, "existing installs get slash italics");
         Assert.AreEqual(0, legacy.UserStyles.Count);
         Assert.AreEqual("#FFFFFF", legacy.Style.PrimaryColor, "v1 flat style fields are ignored");
+
+        var empty = new StringWriter();
+        serializer.Serialize(empty, new PluginConfiguration());
+        Assert.DoesNotContain("UserStyles", empty.ToString(), "moved styles leave no empty element behind");
     }
 }
 

@@ -253,8 +253,16 @@ public class PathsProxy : DispatchProxy
 /// <summary>Serializer that finds no saved configuration, so the plugin starts with defaults.</summary>
 public class XmlProxy : DispatchProxy
 {
-    public static IXmlSerializer Create() => Create<IXmlSerializer, XmlProxy>();
+    private object? _stored;
+
+    /// <summary>Serializer that "loads" <paramref name="stored"/> (or finds no file) and ignores writes.</summary>
+    public static IXmlSerializer Create(object? stored = null)
+    {
+        var proxy = Create<IXmlSerializer, XmlProxy>();
+        ((XmlProxy)(object)proxy)._stored = stored;
+        return proxy;
+    }
 
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-        targetMethod!.Name.StartsWith("Deserialize", StringComparison.Ordinal) ? throw new FileNotFoundException() : null;
+        targetMethod!.Name.StartsWith("Deserialize", StringComparison.Ordinal) ? _stored ?? throw new FileNotFoundException() : null;
 }

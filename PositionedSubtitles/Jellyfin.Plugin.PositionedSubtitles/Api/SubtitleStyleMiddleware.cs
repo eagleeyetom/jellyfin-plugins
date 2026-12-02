@@ -159,7 +159,7 @@ public sealed class SubtitleStyleMiddleware
         string? client = GetClient(context.Request);
         var clients = config.LiveClients.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         Guid userId = await ResolveUserAsync(context, authContext).ConfigureAwait(false);
-        var style = config.FindUserStyle(userId);
+        var style = Plugin.Instance?.UserStyles.Find(userId);
         if (style is null || client is null || !clients.Contains(client, StringComparer.OrdinalIgnoreCase))
         {
             await _next(context).ConfigureAwait(false);
@@ -261,7 +261,7 @@ public sealed class SubtitleStyleMiddleware
             userId = taggedId;
         }
 
-        var style = config.FindUserStyle(userId);
+        var style = Plugin.Instance?.UserStyles.Find(userId);
         if (style is null)
         {
             await ServeCleaned(context, m, config, libraryManager, pathManager, logger).ConfigureAwait(false);

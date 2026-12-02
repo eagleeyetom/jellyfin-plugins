@@ -69,7 +69,9 @@ Leaving `Write .ass files next to videos` on keeps the v1 behaviour instead.
 - **Only SRT tracks with positioning tags:** when unchecked, every SRT track in the selected languages gets the user's style.
 - **Show lines starting with "/" in italics:** on by default; applies to everyone and does not depend on live styling.
 - **Fix MicroDVD codes** and **Remove adverts of subtitle sites:** the same, see above.
-- **User styles:** for each user, an enable switch, font, size, colours, outline, shadow, bold, optional background box, vertical margin, and recolouring of ASS tracks. A live preview shows the result; libass on the TV can differ slightly.
+- **User styles:** for each user, an enable switch, font, size, colours, outline, shadow, bold, optional background box, distance from the edge, and recolouring of ASS tracks. A live preview in a 16:9 frame shows the result; libass on the TV can differ slightly.
+  - A new style starts from the subtitle look the user has in Jellyfin: the web app's subtitle settings saved in the browser you are using (`localStorage`, `<user id>-localplayersubtitleappearance3`), or Jellyfin's defaults when there are none. **Match the current Jellyfin look** copies them again. The conversion is approximate (desktop layout, 1080p).
+  - The styles are stored in their own file, `plugins/configurations/Jellyfin.Plugin.PositionedSubtitles.UserStyles.json`, not in the plugin's XML configuration. Styles saved by v2.1 are moved there on the first start. The settings page reads and writes them through `GET`/`POST /PositionedSubtitles/UserStyles` (administrators only).
 
 ## Build and install
 
