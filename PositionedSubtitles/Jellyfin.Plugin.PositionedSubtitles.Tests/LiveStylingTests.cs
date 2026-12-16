@@ -22,12 +22,18 @@ public sealed class LiveStylingTests
         ]}],"PlaySessionId":"z"}
         """;
 
-    private static (int Changed, JsonArray Streams) RunRewrite(PluginConfiguration config, string? srtPath = null, bool external = false)
+    private static (int Changed, JsonArray Streams) RunRewrite(PluginConfiguration config, string? srtPath = null, bool external = false, int width = 0, int height = 0, bool tv = false)
     {
         var root = JsonNode.Parse(PlaybackInfo);
         root!["MediaSources"]![0]!["MediaStreams"]![1]!["IsExternal"] = external;
+        if (width > 0)
+        {
+            root["MediaSources"]![0]!["MediaStreams"]![0]!["Width"] = width;
+            root["MediaSources"]![0]!["MediaStreams"]![0]!["Height"] = height;
+        }
+
         var localization = DispatchProxy.Create<ILocalizationManager, NullProxy>();
-        int changed = SubtitleStyleMiddleware.Rewrite(root, config, User, (_, _, _) => srtPath, localization);
+        int changed = SubtitleStyleMiddleware.Rewrite(root, config, User, (_, _, _) => srtPath, localization, tv);
         return (changed, root!["MediaSources"]![0]!["MediaStreams"]!.AsArray());
     }
 
@@ -84,6 +90,43 @@ public sealed class LiveStylingTests
     {
         var (_, streams) = RunRewrite(new PluginConfiguration(), "/nonexistent/x.srt", external: true);
         Assert.AreEqual("subrip", (string?)streams[1]!["Codec"]);
+    }
+
+    [TestMethod]
+    [DataRow(3840, 1606, true, true, DisplayName = "2.39:1 on a TV stays text for the bars")]
+    [DataRow(3840, 1606, false, false, DisplayName = "2.39:1 in a browser becomes ASS")]
+    [DataRow(3840, 2160, true, false, DisplayName = "16:9 on a TV becomes ASS")]
+    [DataRow(1998, 1080, true, false, DisplayName = "1.85:1 on a TV becomes ASS")]
+    public void Rewrite_WideFilmsOnTvsKeepTheTextTrack(int width, int height, bool tv, bool onBars)
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, Positioned);
+            var (changed, streams) = RunRewrite(new PluginConfiguration(), path, width: width, height: height, tv: tv);
+            Assert.AreEqual(2, changed);
+            Assert.AreEqual(onBars ? "subrip" : "ass", (string?)streams[1]!["Codec"]);
+            Assert.AreEqual(
+                onBars ? "/Videos/a/b/Subtitles/24/0/Stream.js?ApiKey=x&PsUser=11111111222233334444555555555555&PsBars=1"
+                       : "/Videos/a/b/Subtitles/24/0/Stream.ass?ApiKey=x&PsUser=11111111222233334444555555555555",
+                (string?)streams[1]!["DeliveryUrl"]);
+
+            var (_, off) = RunRewrite(new PluginConfiguration { WideFilmsOnBars = false }, path, width: width, height: height, tv: tv);
+            Assert.AreEqual("ass", (string?)off[1]!["Codec"], "the option switches it off");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [TestMethod]
+    public void DrawsTextOverWholeScreen_OnlyTizenAndWebOs()
+    {
+        Assert.IsTrue(SubtitleStyleMiddleware.DrawsTextOverWholeScreen("Jellyfin for Tizen"));
+        Assert.IsTrue(SubtitleStyleMiddleware.DrawsTextOverWholeScreen("Jellyfin for webOS"));
+        Assert.IsFalse(SubtitleStyleMiddleware.DrawsTextOverWholeScreen("Jellyfin Web"));
+        Assert.IsFalse(SubtitleStyleMiddleware.DrawsTextOverWholeScreen(null));
     }
 
     [TestMethod]

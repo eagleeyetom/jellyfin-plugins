@@ -43,6 +43,13 @@ public sealed class SubtitleStyleMiddleware
     private static readonly string[] TextFormats = { "js", "json", "vtt", "srt", "subrip", "ass", "ssa" };
     private static readonly string[] SrtCodecs = { "subrip", "srt" };
     private static readonly string[] AssCodecs = { "ass", "ssa" };
+    private static readonly string[] JsonFormats = { "js", "json" };
+
+    /// <summary>Query flag on subtitle URLs whose SRT is styled with HTML so it can stay on the black bars.</summary>
+    internal const string BarsQuery = "PsBars";
+
+    /// <summary>A film counts as wider than 16:9 above this aspect ratio (1.85:1 still fills a 16:9 screen almost entirely).</summary>
+    private const double WideAspect = 1.9;
     private static readonly ConcurrentDictionary<string, (DateTime Mtime, SrtInfo Info)> InfoCache = new(StringComparer.Ordinal);
 
     private readonly RequestDelegate _next;
@@ -77,6 +84,13 @@ public sealed class SubtitleStyleMiddleware
         }
 
         var sub = get ? SubtitlePath.Match(path) : Match.Empty;
+        if (config.LiveStyling && sub.Success && JsonFormats.Contains(sub.Groups["fmt"].Value, StringComparer.OrdinalIgnoreCase)
+            && context.Request.Query.ContainsKey(BarsQuery))
+        {
+            await HandleBarsJson(context, sub, config, libraryManager, pathManager, authContext, logger).ConfigureAwait(false);
+            return;
+        }
+
         if (config.LiveStyling && sub.Success && AssCodecs.Contains(sub.Groups["fmt"].Value, StringComparer.OrdinalIgnoreCase))
         {
             await HandleAssStream(context, sub, config, libraryManager, pathManager, mediaEncoder, localization, authContext, logger).ConfigureAwait(false);
@@ -173,7 +187,7 @@ public sealed class SubtitleStyleMiddleware
             try
             {
                 var root = JsonNode.Parse(body);
-                int changed = Rewrite(root, config, userId, (sourceId, index, external) => FindSrt(libraryManager, pathManager, sourceId, index, external), localization);
+                int changed = Rewrite(root, config, userId, (sourceId, index, external) => FindSrt(libraryManager, pathManager, sourceId, index, external), localization, DrawsTextOverWholeScreen(client));
                 if (changed > 0)
                 {
                     output = Encoding.UTF8.GetBytes(root!.ToJsonString());
@@ -195,7 +209,7 @@ public sealed class SubtitleStyleMiddleware
     /// user id, so the Stream.ass request (made by the libass worker) can pick the user's style even
     /// if it carries no token.
     /// </summary>
-    internal static int Rewrite(JsonNode? root, PluginConfiguration config, Guid userId, Func<string, int, bool, string?> findSrt, ILocalizationManager localization)
+    internal static int Rewrite(JsonNode? root, PluginConfiguration config, Guid userId, Func<string, int, bool, string?> findSrt, ILocalizationManager localization, bool textOverWholeScreen = false)
     {
         string tag = "PsUser=" + userId.ToString("N");
         var languages = LanguageMatcher.Parse(config.Languages);
@@ -212,6 +226,10 @@ public sealed class SubtitleStyleMiddleware
             {
                 continue;
             }
+
+            // ASS is drawn only over the picture; for a wide film these clients keep the text track and get
+            // it styled with HTML, so it can use the black bars.
+            bool onBars = textOverWholeScreen && config.WideFilmsOnBars && JsonAspect(streams) > WideAspect;
 
             foreach (var s in streams.OfType<JsonObject>())
             {
@@ -241,6 +259,13 @@ public sealed class SubtitleStyleMiddleware
                 // {\an} needs ASS (the text is cleaned up before that conversion); anything else stays SRT.
                 if (config.OnlyPositioned && !Inspect(findSrt(sourceId, index, isExternal)).Positioned)
                 {
+                    continue;
+                }
+
+                if (onBars)
+                {
+                    s["DeliveryUrl"] = AddQuery(url, tag + "&" + BarsQuery + "=1");
+                    changed++;
                     continue;
                 }
 
@@ -367,6 +392,94 @@ public sealed class SubtitleStyleMiddleware
         }
 
         await WriteAsync(context, output, contentType).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Stream.js of an SRT track the PlaybackInfo kept as text for a wide film: Jellyfin's JSON, cleaned up,
+    /// with every cue styled and positioned with HTML (<see cref="BarsHtml"/>).
+    /// </summary>
+    private async Task HandleBarsJson(HttpContext context, Match m, PluginConfiguration config, ILibraryManager libraryManager, IPathManager pathManager, IAuthorizationContext authContext, ILogger logger)
+    {
+        Guid userId = await ResolveUserAsync(context, authContext).ConfigureAwait(false);
+        if (userId == Guid.Empty && context.Request.Query.TryGetValue("PsUser", out var tagged) && Guid.TryParse(tagged.ToString(), out var taggedId))
+        {
+            userId = taggedId;
+        }
+
+        var style = Plugin.Instance?.UserStyles.Find(userId);
+        if (style is null)
+        {
+            await ServeCleaned(context, m, config, libraryManager, pathManager, logger).ConfigureAwait(false);
+            return;
+        }
+
+        var enabled = SubtitleCleanup.Enabled(config);
+        SubtitleFixes? needed = enabled == SubtitleFixes.None ? SubtitleFixes.None : FindNeededFixes(m, libraryManager, pathManager, logger);
+        string? source = FindSourceSrt(m, libraryManager, pathManager);
+        var (status, body, contentType) = await CaptureAsync(context).ConfigureAwait(false);
+        byte[] output = body;
+        if (status == StatusCodes.Status200OK)
+        {
+            try
+            {
+                string text = Encoding.UTF8.GetString(body).TrimStart('\uFEFF');
+                text = SubtitleCleanup.Apply(text, "js", (needed ?? SubtitleCleanup.Detect(text, "js")) & enabled);
+                // Everything looked for is ASCII, so any single-byte decoding of the file finds it.
+                var positions = source is not null && File.Exists(source) ? BarsHtml.PositionsFromSrt(File.ReadAllText(source, Encoding.Latin1)) : null;
+                output = Encoding.UTF8.GetBytes(BarsHtml.Apply(text, style, positions));
+                logger.LogDebug("Positioned subtitles: served {Path} as HTML-styled text for the black bars", context.Request.Path);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Positioned subtitles: could not style {Path} for the black bars", context.Request.Path);
+                output = body;
+            }
+        }
+
+        await WriteAsync(context, output, contentType).ConfigureAwait(false);
+    }
+
+    private static string? FindSourceSrt(Match sub, ILibraryManager libraryManager, IPathManager pathManager)
+    {
+        try
+        {
+            int index = int.Parse(sub.Groups["idx"].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var stream = FindItem(libraryManager, sub)?.GetMediaStreams().FirstOrDefault(s => s.Type == MediaStreamType.Subtitle && s.Index == index);
+            return stream is null ? null : stream.IsExternal ? stream.Path : pathManager.GetSubtitlePath(sub.Groups["ms"].Value, index, ".srt");
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Clients built on jellyfin-web that draw text subtitles in their own full-screen element
+    /// (Tizen 5+ and webOS; jellyfin-web in a desktop browser mostly uses native text tracks).
+    /// </summary>
+    internal static bool DrawsTextOverWholeScreen(string? client)
+    {
+        return client is not null
+               && (client.Contains("Tizen", StringComparison.OrdinalIgnoreCase) || client.Contains("webOS", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Aspect ratio of the first video stream of a PlaybackInfo media source; 16:9 when unknown.</summary>
+    internal static double JsonAspect(JsonArray streams)
+    {
+        foreach (var s in streams.OfType<JsonObject>())
+        {
+            if (!string.Equals(Str(s, "Type"), "Video", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            int w = s["Width"] is JsonValue wv && wv.TryGetValue(out int wi) ? wi : 0;
+            int h = s["Height"] is JsonValue hv && hv.TryGetValue(out int hi) ? hi : 0;
+            bool anamorphic = s["IsAnamorphic"] is JsonValue av && av.TryGetValue(out bool a) && a;
+            return w > 0 && h > 0 && !anamorphic ? (double)w / h : 16.0 / 9.0;
+        }
+
+        return 16.0 / 9.0;
     }
 
     /// <summary>Aspect ratio of the picture on screen; 16:9 when it cannot be told from the pixel size.</summary>

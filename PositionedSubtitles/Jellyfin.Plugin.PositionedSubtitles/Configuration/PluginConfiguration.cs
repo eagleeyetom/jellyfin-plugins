@@ -35,6 +35,13 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Style for sidecar files (old mode).</summary>
     public SubtitleStyle Style { get; set; } = new();
 
+    /// <summary>
+    /// For films wider than 16:9 on Tizen and webOS, keep SRT tracks as text styled with HTML instead of
+    /// converting them to ASS, which those clients draw only over the picture. Dialogue then stays on the
+    /// black bar and {\anN} lines are still positioned.
+    /// </summary>
+    public bool WideFilmsOnBars { get; set; } = true;
+
     /// <summary>Only convert tracks that contain {\anN} tags. When false every matching SRT track is converted.</summary>
     public bool OnlyPositioned { get; set; } = true;
 
