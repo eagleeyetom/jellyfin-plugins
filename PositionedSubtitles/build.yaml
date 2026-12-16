@@ -9,6 +9,9 @@ artifacts:
   - path: Jellyfin.Plugin.PositionedSubtitles/PositionedSubtitles.png
     type: Icon
 changelog: |
+  ## v2.3.0.0 (2026-12-16)
+  - Keep subtitles of films wider than 16:9 on the black bars on Tizen and webOS: instead of ASS, which these apps draw only over the picture, the SRT track stays text and every cue is styled and positioned with HTML, so dialogue sits on the bottom bar and {\an8} lines on the top bar
+  - New setting "Keep subtitles on the black bars of wide films" (on by default)
   ## v2.2.0.0 (2026-12-02)
   - Rework the settings page: clearer sections, a card per user and a 16:9 preview with a line at the top of the screen
   - A new user style starts from the subtitle look the user has in Jellyfin (the web app's settings saved in this browser, or Jellyfin's defaults); "Match the current Jellyfin look" copies it again

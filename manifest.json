@@ -151,6 +151,14 @@
     "imageUrl": "https://raw.githubusercontent.com/eagleeyetom/jellyfin-plugins/main/PositionedSubtitles/Jellyfin.Plugin.PositionedSubtitles/PositionedSubtitles.png",
     "versions": [
       {
+        "version": "2.3.0.0",
+        "changelog": "Keep subtitles of films wider than 16:9 on the black bars on Tizen and webOS: the SRT track stays text styled and positioned with HTML instead of ASS (drawn only over the picture), so dialogue sits on the bottom bar and {\\an8} lines on the top bar. New setting, on by default.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/eagleeyetom/jellyfin-plugins/releases/download/positionedsubtitles-2.3.0.0/positionedsubtitles-2.3.0.0.zip",
+        "checksum": "00000000000000000000000000000000",
+        "timestamp": "2026-12-16T00:00:00Z"
+      },
+      {
         "version": "2.2.0.0",
         "changelog": "Clearer settings page with a 16:9 preview; new user styles start from the subtitle look the user has in Jellyfin; user styles are kept in their own file (moved automatically from v2.1); lines starting with \"/\" shown in italics, MicroDVD codes fixed and subtitle-site adverts removed for everyone; external positioned SRT converted too; ASS lines no longer jump up and the margin fits films wider than 16:9; plugin image no longer cropped.",
         "targetAbi": "12.0.0.0",
@@ -165,6 +173,25 @@
         "sourceUrl": "https://github.com/eagleeyetom/jellyfin-plugins/releases/download/positionedsubtitles-2.1.0.0/positionedsubtitles-2.1.0.0.zip",
         "checksum": "E338445BCB3B978FBF7304EE8D3F2B6A",
         "timestamp": "2026-11-20T11:08:07Z"
+      }
+    ]
+  },
+  {
+    "guid": "991424e1-9333-49c2-9eae-afb1a96e4287",
+    "name": "HDR Labels",
+    "overview": "Full HDR format names in video titles and a bitrate quality rating",
+    "description": "Names every HDR format of a video in its stream title, for example \"4K HEVC \u00b7 Dolby Vision 8.1 \u00b7 HDR10+ \u00b7 HDR10\" instead of \"4K HEVC Dolby Vision Profile 8.1 (HDR10)\". Only the title is rewritten, in the server responses, so it shows on all clients and playback is not affected. The web client also gets a quality row with the video bitrate and a Great/Good/Average/Poor rating, with thresholds set in the settings. Translated into 12 languages.",
+    "owner": "eagleeyetom",
+    "category": "General",
+    "imageUrl": "https://raw.githubusercontent.com/eagleeyetom/jellyfin-plugins/main/HdrLabels/Jellyfin.Plugin.HdrLabels/HdrLabels.png",
+    "versions": [
+      {
+        "version": "1.0.0.0",
+        "changelog": "Initial release: names every HDR format of a video in its stream title (Dolby Vision, HDR10+, HDR10, HLG), optionally hides the video stream's own title, and adds a bitrate quality row with configurable thresholds to the web details page. Only the title in server responses is rewritten, so playback decisions do not change. 12 languages.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/eagleeyetom/jellyfin-plugins/releases/download/hdrlabels-1.0.0.0/hdrlabels-1.0.0.0.zip",
+        "checksum": "00000000000000000000000000000000",
+        "timestamp": "2026-12-16T00:00:00Z"
       }
     ]
   }
