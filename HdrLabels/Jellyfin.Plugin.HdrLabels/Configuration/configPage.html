@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <title>HDR Labels</title>
+</head>
+
+<body>
+    <div id="HdrLabelsConfigPage" data-role="page" class="page type-interior pluginConfigurationPage"
+        data-require="emby-input,emby-button,emby-checkbox">
+        <style>
+            #HdrLabelsConfigPage .hl-class { border: 1px solid rgba(255,255,255,.12); border-radius: .4em; padding: .8em 1.2em 1em; margin: 0 0 1em; }
+            #HdrLabelsConfigPage .hl-class h4 { margin: 0 0 .6em; font-size: 1.1em; }
+            #HdrLabelsConfigPage .hl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9em, 1fr)); gap: .4em 1.2em; }
+            #HdrLabelsConfigPage .hl-grid label { display: block; font-weight: 600; margin-bottom: .3em; }
+            #HdrLabelsConfigPage .hl-grid input { width: 100%; box-sizing: border-box; }
+            #HdrLabelsConfigPage .hl-suggested { font-size: .85em; opacity: .7; margin-top: .25em; }
+            #HdrLabelsConfigPage .hl-sources { margin: .8em 0 0; font-size: .9em; opacity: .85; }
+            #HdrLabelsConfigPage .hl-sources ul { margin: .3em 0 0; padding-left: 1.3em; }
+            #HdrLabelsConfigPage .hl-error { color: #ef5350; margin: .5em 0 0; }
+        </style>
+        <div data-role="content">
+            <div class="content-primary">
+                <form id="HdrLabelsConfigForm" style="visibility: hidden;">
+                    <div class="sectionTitleContainer flex align-items-center">
+                        <h2 class="sectionTitle">HDR Labels</h2>
+                    </div>
+                    <p class="description" data-text="PageDescription"></p>
+
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle" data-text="SectionTitle"></h3>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input type="checkbox" id="ShowStreamTitle" is="emby-checkbox" />
+                                <span data-text="ShowStreamTitle"></span>
+                            </label>
+                            <div class="fieldDescription" data-text="ShowStreamTitleHelp"></div>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle" data-text="SectionQuality"></h3>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input type="checkbox" id="ShowQualityRow" is="emby-checkbox" />
+                                <span data-text="ShowQualityRow"></span>
+                            </label>
+                            <div class="fieldDescription" data-text="ShowQualityRowHelp"></div>
+                        </div>
+
+                        <h4 data-text="ThresholdsTitle"></h4>
+                        <p class="fieldDescription" data-text="ThresholdsHelp"></p>
+                        <div id="HdrLabelsThresholds"></div>
+                        <button id="HdrLabelsRestore" is="emby-button" type="button" class="raised emby-button" style="width: auto;">
+                            <span data-text="RestoreSuggested"></span>
+                        </button>
+                        <p id="HdrLabelsError" class="hl-error" hidden></p>
+                    </div>
+
+                    <br />
+                    <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                        <span data-text="Save"></span>
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <script type="text/javascript">
+            (function () {
+                'use strict';
+
+                var pluginId = '991424e1-9333-49c2-9eae-afb1a96e4287';
+                var configKeys = { '4K': 'Thresholds4K', '1080p': 'Thresholds1080p', '720p': 'Thresholds720p', 'SD': 'ThresholdsSd' };
+                var typicalCounts = { '4K': 4, '1080p': 4, '720p': 3, 'SD': 3 };
+                var ratings = ['Great', 'Good', 'Average'];
+                var colors = { Great: '#4caf50', Good: '#9ccc65', Average: '#ffb300' };
+                var codes = {
+                    example: '4K HEVC · Dolby Vision 8.1 · HDR10+ · HDR10',
+                    withTitle: 'Encoded by … - 4K - HEVC - HDR10',
+                    withoutTitle: '4K HEVC · HDR10'
+                };
+
+                var page = document.querySelector('#HdrLabelsConfigPage');
+                var form = page.querySelector('#HdrLabelsConfigForm');
+                var ui = null;
+
+                function language() {
+                    return (document.documentElement.getAttribute('lang') || navigator.language || 'en');
+                }
+
+                function formatNumber(value) {
+                    try {
+                        return Number(value).toLocaleString(language(), { maximumFractionDigits: 2 });
+                    } catch (e) {
+                        return String(value);
+                    }
+                }
+
+                // Puts a translated text into an element; {name} placeholders become <code> examples
+                // or the given values. Built with text nodes, never innerHTML.
+                function fill(element, text, values) {
+                    element.textContent = '';
+                    text.split(/(\{\w+\})/).forEach(function (part) {
+                        var name = /^\{(\w+)\}$/.exec(part);
+                        if (name && values && Object.prototype.hasOwnProperty.call(values, name[1])) {
+                            element.appendChild(document.createTextNode(values[name[1]]));
+                        } else if (name && codes[name[1]]) {
+                            var code = document.createElement('code');
+                            code.textContent = codes[name[1]];
+                            element.appendChild(code);
+                        } else {
+                            element.appendChild(document.createTextNode(part));
+                        }
+                    });
+                }
+
+                function text(key, values) {
+                    var value = ui.Strings[key] || key;
+                    if (values) {
+                        Object.keys(values).forEach(function (name) {
+                            value = value.split('{' + name + '}').join(values[name]);
+                        });
+                    }
+                    return value;
+                }
+
+                function buildThresholds() {
+                    var container = page.querySelector('#HdrLabelsThresholds');
+                    container.textContent = '';
+                    ui.ResolutionClasses.forEach(function (resolution) {
+                        var block = document.createElement('div');
+                        block.className = 'hl-class';
+                        var heading = document.createElement('h4');
+                        heading.textContent = resolution;
+                        block.appendChild(heading);
+
+                        var grid = document.createElement('div');
+                        grid.className = 'hl-grid';
+                        ratings.forEach(function (rating) {
+                            var id = 'HdrLabels_' + configKeys[resolution] + '_' + rating;
+                            var cell = document.createElement('div');
+                            var label = document.createElement('label');
+                            label.htmlFor = id;
+                            label.textContent = text('Rating' + rating) + ' ≥ (' + text('UnitMbps') + ')';
+                            label.style.color = colors[rating];
+                            var input = document.createElement('input');
+                            input.type = 'number';
+                            input.id = id;
+                            input.min = '0.1';
+                            input.step = '0.1';
+                            input.required = true;
+                            input.className = 'emby-input';
+                            var suggested = document.createElement('div');
+                            suggested.className = 'hl-suggested';
+                            suggested.textContent = text('Suggested', { value: formatNumber(ui.Suggested[resolution][rating]) });
+                            cell.appendChild(label);
+                            cell.appendChild(input);
+                            cell.appendChild(suggested);
+                            grid.appendChild(cell);
+                        });
+                        block.appendChild(grid);
+
+                        var sources = document.createElement('div');
+                        sources.className = 'hl-sources';
+                        var sourcesTitle = document.createElement('div');
+                        sourcesTitle.textContent = text('TypicalSources') + ':';
+                        var list = document.createElement('ul');
+                        for (var i = 1; i <= typicalCounts[resolution]; i++) {
+                            var entry = document.createElement('li');
+                            entry.textContent = text('Typical' + resolution + '_' + i);
+                            list.appendChild(entry);
+                        }
+                        sources.appendChild(sourcesTitle);
+                        sources.appendChild(list);
+                        block.appendChild(sources);
+
+                        container.appendChild(block);
+                    });
+                }
+
+                function setThresholds(source) {
+                    ui.ResolutionClasses.forEach(function (resolution) {
+                        var values = source(resolution) || ui.Suggested[resolution];
+                        ratings.forEach(function (rating) {
+                            page.querySelector('#HdrLabels_' + configKeys[resolution] + '_' + rating).value = values[rating];
+                        });
+                    });
+                }
+
+                function readThresholds() {
+                    var result = {};
+                    var invalid = null;
+                    ui.ResolutionClasses.forEach(function (resolution) {
+                        var values = {};
+                        ratings.forEach(function (rating) {
+                            values[rating] = parseFloat(page.querySelector('#HdrLabels_' + configKeys[resolution] + '_' + rating).value);
+                        });
+                        if (!(values.Average > 0 && values.Good >= values.Average && values.Great >= values.Good)) {
+                            invalid = invalid || resolution;
+                        }
+                        result[configKeys[resolution]] = values;
+                    });
+                    return { values: result, invalid: invalid };
+                }
+
+                function showError(message) {
+                    var error = page.querySelector('#HdrLabelsError');
+                    error.textContent = message || '';
+                    error.hidden = !message;
+                }
+
+                function load() {
+                    Dashboard.showLoadingMsg();
+                    Promise.all([
+                        ApiClient.getJSON(ApiClient.getUrl('HdrLabels/Settings/Ui', { language: language() })),
+                        ApiClient.getPluginConfiguration(pluginId)
+                    ]).then(function (results) {
+                        ui = results[0];
+                        var config = results[1];
+                        page.querySelectorAll('[data-text]').forEach(function (element) {
+                            fill(element, text(element.getAttribute('data-text')));
+                        });
+                        buildThresholds();
+                        form.querySelector('#ShowStreamTitle').checked = config.ShowStreamTitle !== false;
+                        form.querySelector('#ShowQualityRow').checked = config.ShowQualityRow !== false;
+                        setThresholds(function (resolution) { return config[configKeys[resolution]]; });
+                        showError(null);
+                        form.style.visibility = 'visible';
+                    }).finally(function () {
+                        Dashboard.hideLoadingMsg();
+                    });
+                }
+
+                page.addEventListener('pageshow', load);
+
+                page.querySelector('#HdrLabelsRestore').addEventListener('click', function () {
+                    setThresholds(function () { return null; });
+                    showError(null);
+                });
+
+                form.addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    var thresholds = readThresholds();
+                    if (thresholds.invalid) {
+                        showError(text('InvalidThresholds', { resolution: thresholds.invalid }));
+                        return false;
+                    }
+
+                    showError(null);
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        config.ShowStreamTitle = form.querySelector('#ShowStreamTitle').checked;
+                        config.ShowQualityRow = form.querySelector('#ShowQualityRow').checked;
+                        Object.keys(thresholds.values).forEach(function (key) {
+                            config[key] = thresholds.values[key];
+                        });
+                        return ApiClient.updatePluginConfiguration(pluginId, config);
+                    }).then(function (result) {
+                        Dashboard.processPluginConfigurationUpdateResult(result);
+                    }).catch(function () {
+                        Dashboard.hideLoadingMsg();
+                        Dashboard.alert(text('SaveError'));
+                    });
+                    return false;
+                });
+            })();
+        </script>
+    </div>
+</body>
+
+</html>

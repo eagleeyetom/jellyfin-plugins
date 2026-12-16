@@ -88,6 +88,28 @@ Gives each user a separate subtitle style in the web client and the Tizen and we
 
 ---
 
+### HDR Labels
+
+[![HDR Labels Release](https://img.shields.io/github/v/release/eagleeyetom/jellyfin-plugins?filter=hdrlabels-*&label=release&color=00A4DC)](https://github.com/eagleeyetom/jellyfin-plugins/releases)
+
+<p align="center">
+    <img src="HdrLabels/Jellyfin.Plugin.HdrLabels/HdrLabels.png" width="800" />
+</p>
+
+Names every HDR format of a video in its stream title: `4K HEVC · Dolby Vision 8.1 · HDR10+ · HDR10` instead of `4K HEVC Dolby Vision Profile 8.1 (HDR10)`, and `HDR10` or `HDR10+` instead of the plain `HDR`. Only the title is rewritten, in the server's responses, so playback decisions do not change. The web client also gets a quality row with the video bitrate and its rating.
+
+**Features:**
+- Shows HDR10+ next to Dolby Vision, which Jellyfin's title leaves out
+- Tells HDR10, HDR10+ and HLG apart on files without Dolby Vision
+- Works on every client that shows the server's stream title, without client-side scripts
+- Optionally hides the video stream's own title (encoder notes, release names)
+- Quality row on the web details page: video bitrate and a Great/Good/Average/Poor rating, with thresholds set in the settings
+- Translated into 12 languages
+
+[More details](HdrLabels/README.md)
+
+---
+
 ### Requirements
 
 - Jellyfin 12.0.0 or higher

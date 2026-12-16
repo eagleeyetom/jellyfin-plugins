@@ -11,4 +11,8 @@
     <Project Path="MetadataNotifier/Jellyfin.Plugin.MetadataNotifier.Tests/Jellyfin.Plugin.MetadataNotifier.Tests.csproj" />
     <Project Path="MetadataNotifier/Jellyfin.Plugin.MetadataNotifier/Jellyfin.Plugin.MetadataNotifier.csproj" />
   </Folder>
+  <Folder Name="/HdrLabels/">
+    <Project Path="HdrLabels/Jellyfin.Plugin.HdrLabels.Tests/Jellyfin.Plugin.HdrLabels.Tests.csproj" />
+    <Project Path="HdrLabels/Jellyfin.Plugin.HdrLabels/Jellyfin.Plugin.HdrLabels.csproj" />
+  </Folder>
 </Solution>

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Jellyfin.Plugin.HdrLabels.Tests/Jellyfin.Plugin.HdrLabels.Tests.csproj" />
+  <Project Path="Jellyfin.Plugin.HdrLabels/Jellyfin.Plugin.HdrLabels.csproj" />
+</Solution>
