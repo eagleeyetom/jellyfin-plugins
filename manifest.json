@@ -155,8 +155,8 @@
         "changelog": "Keep subtitles of films wider than 16:9 on the black bars on Tizen and webOS: the SRT track stays text styled and positioned with HTML instead of ASS (drawn only over the picture), so dialogue sits on the bottom bar and {\\an8} lines on the top bar. New setting, on by default.",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/eagleeyetom/jellyfin-plugins/releases/download/positionedsubtitles-2.3.0.0/positionedsubtitles-2.3.0.0.zip",
-        "checksum": "00000000000000000000000000000000",
-        "timestamp": "2026-12-16T00:00:00Z"
+        "checksum": "0B466E6FDC66A05F02CCF736632711DE",
+        "timestamp": "2026-12-16T11:26:44Z"
       },
       {
         "version": "2.2.0.0",
