@@ -190,8 +190,8 @@
         "changelog": "Initial release: names every HDR format of a video in its stream title (Dolby Vision, HDR10+, HDR10, HLG), optionally hides the video stream's own title, and adds a bitrate quality row with configurable thresholds to the web details page. Only the title in server responses is rewritten, so playback decisions do not change. 12 languages.",
         "targetAbi": "12.0.0.0",
         "sourceUrl": "https://github.com/eagleeyetom/jellyfin-plugins/releases/download/hdrlabels-1.0.0.0/hdrlabels-1.0.0.0.zip",
-        "checksum": "00000000000000000000000000000000",
-        "timestamp": "2026-12-16T00:00:00Z"
+        "checksum": "E2750A3DF1442A12D3D894875C1DE9CE",
+        "timestamp": "2026-12-16T11:26:45Z"
       }
     ]
   }
